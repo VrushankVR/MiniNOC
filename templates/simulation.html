@@ -1,0 +1,386 @@
+{% extends "base.html" %}
+{% block title %}Simulation Lab{% endblock %}
+{% block page_title %}Failure Simulation Lab{% endblock %}
+{% block page_subtitle %}Inject network faults and observe the monitoring system react in real-time{% endblock %}
+
+{% block content %}
+<div class="sim-warning-banner">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+        <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+    </svg>
+    <span>Simulation Mode Active — Injected faults are detected by the real monitoring engine and will trigger alerts on the dashboard.</span>
+    <button class="btn btn-danger btn-sm" id="reset-all-btn" onclick="resetAll()">⟳ Reset All Faults</button>
+</div>
+
+<div class="sim-layout">
+
+    <!-- Device Cards -->
+    <div class="sim-devices-grid" id="sim-devices-grid">
+        <!-- populated by JS -->
+    </div>
+
+    <!-- Fault Injection Panel -->
+    <div class="sim-control-panel">
+        <div class="panel">
+            <div class="panel-header">
+                <h2 class="panel-title">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
+                    </svg>
+                    Fault Injection
+                </h2>
+            </div>
+            <div class="sim-target-selector">
+                <label class="input-label">Target Device</label>
+                <select id="sim-target-device" class="sim-select" onchange="onTargetDeviceChange()">
+                    <option value="">Select a device...</option>
+                </select>
+            </div>
+
+            <div class="fault-sections" id="fault-sections" style="display:none">
+
+                <!-- Section: Device State -->
+                <div class="fault-section">
+                    <div class="fault-section-title">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="10"/>
+                        </svg>
+                        Device State
+                    </div>
+                    <div class="fault-row">
+                        <div class="fault-info">
+                            <span class="fault-name">Device Offline</span>
+                            <span class="fault-desc">Simulates complete device failure (100% packet loss)</span>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="fault-device-down" onchange="toggleDeviceDown()">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                    <div class="fault-row">
+                        <div class="fault-info">
+                            <span class="fault-name">High CPU Load</span>
+                            <span class="fault-desc">Simulates CPU stress (75-98% CPU utilization)</span>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="fault-high-cpu" onchange="toggleHighCPU()">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Section: Latency -->
+                <div class="fault-section">
+                    <div class="fault-section-title">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+                        </svg>
+                        Latency Injection
+                    </div>
+                    <div class="fault-slider-row">
+                        <label class="input-label">Extra Latency Offset</label>
+                        <div class="slider-with-value">
+                            <input type="range" id="latency-slider" min="0" max="500" step="5" value="0"
+                                oninput="updateLatencyLabel(this.value)" onchange="applyLatency()">
+                            <span class="slider-val" id="latency-val">0ms</span>
+                        </div>
+                        <div class="slider-presets">
+                            <button class="preset-btn" onclick="setLatency(0)">Normal</button>
+                            <button class="preset-btn yellow" onclick="setLatency(80)">High (80ms)</button>
+                            <button class="preset-btn red" onclick="setLatency(250)">Severe (250ms)</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section: Packet Loss -->
+                <div class="fault-section">
+                    <div class="fault-section-title">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                        </svg>
+                        Packet Loss
+                    </div>
+                    <div class="fault-slider-row">
+                        <label class="input-label">Packet Loss Percentage</label>
+                        <div class="slider-with-value">
+                            <input type="range" id="loss-slider" min="0" max="100" step="1" value="0"
+                                oninput="updateLossLabel(this.value)" onchange="applyLoss()">
+                            <span class="slider-val" id="loss-val">0%</span>
+                        </div>
+                        <div class="slider-presets">
+                            <button class="preset-btn" onclick="setLoss(0)">None</button>
+                            <button class="preset-btn yellow" onclick="setLoss(10)">Warning (10%)</button>
+                            <button class="preset-btn red" onclick="setLoss(40)">Critical (40%)</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section: Interface Faults -->
+                <div class="fault-section">
+                    <div class="fault-section-title">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M5 12h14m-7-7 7 7-7 7"/>
+                        </svg>
+                        Interface Control
+                    </div>
+                    <div id="interface-fault-list" class="interface-fault-list">
+                        <p class="fault-desc">Loading interfaces...</p>
+                    </div>
+                </div>
+
+                <!-- Reset Device Button -->
+                <button class="btn btn-outline btn-full" onclick="resetDevice()">
+                    ⟳ Reset All Faults for Selected Device
+                </button>
+            </div>
+        </div>
+
+        <!-- Activity Log -->
+        <div class="panel">
+            <div class="panel-header">
+                <h2 class="panel-title">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
+                    </svg>
+                    Simulation Log
+                </h2>
+                <button class="btn-ghost" onclick="clearLog()">Clear</button>
+            </div>
+            <div class="sim-log" id="sim-log">
+                <div class="log-entry info">System ready. Select a device and inject a fault.</div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let simDevices = [];
+let selectedSimDevice = null;
+let interfaceStates = {};
+
+function simLog(msg, type='info') {
+    const log = document.getElementById('sim-log');
+    const now = new Date().toTimeString().slice(0,8);
+    const entry = document.createElement('div');
+    entry.className = `log-entry ${type}`;
+    entry.innerHTML = `<span class="log-time">${now}</span> ${msg}`;
+    log.prepend(entry);
+    while (log.children.length > 50) log.removeChild(log.lastChild);
+}
+
+function clearLog() {
+    document.getElementById('sim-log').innerHTML = '<div class="log-entry info">Log cleared.</div>';
+}
+
+async function loadSimDevices() {
+    const [topoResp, faultResp] = await Promise.all([
+        fetch('/api/topology'),
+        fetch('/api/simulate/fault_states')
+    ]);
+    simDevices = await topoResp.json();
+    const faults = await faultResp.json();
+
+    const grid = document.getElementById('sim-devices-grid');
+    grid.innerHTML = '';
+    const sel = document.getElementById('sim-target-device');
+    const prevVal = sel.value;
+    sel.innerHTML = '<option value="">Select a device...</option>';
+
+    simDevices.forEach(dev => {
+        const fault = faults[dev.hostname] || {};
+        const hasAnyFault = fault.admin_down || fault.latency_offset_ms > 0 || fault.packet_loss_pct > 0 || fault.high_cpu || (fault.interfaces_forced_down || []).length > 0;
+        const statusClass = dev.status === 'UP' ? 'green' : dev.status === 'DOWN' ? 'red' : 'yellow';
+
+        const card = document.createElement('div');
+        card.className = `sim-device-card ${dev.hostname === selectedSimDevice ? 'selected' : ''}`;
+        card.dataset.hostname = dev.hostname;
+        card.innerHTML = `
+            <div class="sdc-header">
+                <div class="sdc-indicator ${statusClass}"></div>
+                <div class="sdc-name">${dev.hostname}</div>
+                ${hasAnyFault ? '<div class="sdc-fault-badge">FAULT</div>' : ''}
+            </div>
+            <div class="sdc-ip">${dev.ip}</div>
+            <div class="sdc-metrics">
+                <div class="sdc-metric"><span>${dev.latency_ms ? dev.latency_ms.toFixed(1)+'ms' : 'DOWN'}</span><small>Latency</small></div>
+                <div class="sdc-metric"><span>${dev.packet_loss_pct ? dev.packet_loss_pct.toFixed(0)+'%' : '0%'}</span><small>Loss</small></div>
+                <div class="sdc-metric"><span>${dev.cpu_pct ? dev.cpu_pct.toFixed(0)+'%' : '—'}</span><small>CPU</small></div>
+            </div>
+            ${fault.admin_down ? '<div class="sdc-fault-indicator">⚠ Device Offline</div>' : ''}
+            ${fault.high_cpu ? '<div class="sdc-fault-indicator yellow">🔥 CPU Stress</div>' : ''}
+            ${fault.latency_offset_ms > 0 ? `<div class="sdc-fault-indicator yellow">⏱ +${fault.latency_offset_ms}ms Latency</div>` : ''}
+            ${fault.packet_loss_pct > 0 ? `<div class="sdc-fault-indicator yellow">📦 ${fault.packet_loss_pct}% Loss</div>` : ''}
+        `;
+        card.addEventListener('click', () => selectSimDevice(dev.hostname));
+        grid.appendChild(card);
+
+        const opt = document.createElement('option');
+        opt.value = dev.hostname;
+        opt.textContent = dev.hostname;
+        sel.appendChild(opt);
+    });
+
+    if (prevVal) sel.value = prevVal;
+}
+
+async function selectSimDevice(hostname) {
+    selectedSimDevice = hostname;
+    document.getElementById('sim-target-device').value = hostname;
+    document.querySelectorAll('.sim-device-card').forEach(c => {
+        c.classList.toggle('selected', c.dataset.hostname === hostname);
+    });
+    document.getElementById('fault-sections').style.display = 'block';
+    await syncFaultUI();
+    await loadInterfaces();
+}
+
+async function onTargetDeviceChange() {
+    const val = document.getElementById('sim-target-device').value;
+    if (val) await selectSimDevice(val);
+}
+
+async function syncFaultUI() {
+    const resp = await fetch('/api/simulate/fault_states');
+    const faults = await resp.json();
+    const fault = faults[selectedSimDevice] || {};
+    document.getElementById('fault-device-down').checked = !!fault.admin_down;
+    document.getElementById('fault-high-cpu').checked = !!fault.high_cpu;
+    const latencyOff = fault.latency_offset_ms || 0;
+    document.getElementById('latency-slider').value = latencyOff;
+    document.getElementById('latency-val').textContent = latencyOff + 'ms';
+    const lossOff = fault.packet_loss_pct || 0;
+    document.getElementById('loss-slider').value = lossOff;
+    document.getElementById('loss-val').textContent = lossOff.toFixed(0) + '%';
+    interfaceStates = {};
+    (fault.interfaces_forced_down || []).forEach(name => interfaceStates[name] = true);
+    renderInterfaceToggles();
+}
+
+async function loadInterfaces() {
+    const resp = await fetch(`/api/simulate/device_interfaces/${selectedSimDevice}`);
+    const ifaces = await resp.json();
+    window._simInterfaces = ifaces;
+    renderInterfaceToggles();
+}
+
+function renderInterfaceToggles() {
+    const container = document.getElementById('interface-fault-list');
+    const ifaces = window._simInterfaces || [];
+    if (ifaces.length === 0) {
+        container.innerHTML = '<p class="fault-desc">No interfaces found.</p>';
+        return;
+    }
+    container.innerHTML = ifaces.map(name => `
+        <div class="fault-row">
+            <div class="fault-info">
+                <span class="fault-name mono">${name}</span>
+                <span class="fault-desc">Force interface admin down</span>
+            </div>
+            <label class="toggle-switch">
+                <input type="checkbox" ${interfaceStates[name] ? 'checked' : ''}
+                    onchange="toggleInterface('${name}', this.checked)">
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+    `).join('');
+}
+
+async function toggleDeviceDown() {
+    const down = document.getElementById('fault-device-down').checked;
+    const resp = await fetch('/api/simulate/device_down', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ hostname: selectedSimDevice, down })
+    });
+    const data = await resp.json();
+    simLog(data.message, down ? 'critical' : 'success');
+    loadSimDevices();
+}
+
+async function toggleHighCPU() {
+    const high = document.getElementById('fault-high-cpu').checked;
+    const resp = await fetch('/api/simulate/high_cpu', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ hostname: selectedSimDevice, high })
+    });
+    const data = await resp.json();
+    simLog(data.message, high ? 'warning' : 'success');
+}
+
+function updateLatencyLabel(val) { document.getElementById('latency-val').textContent = val + 'ms'; }
+function updateLossLabel(val) { document.getElementById('loss-val').textContent = parseFloat(val).toFixed(0) + '%'; }
+
+async function applyLatency() {
+    const val = document.getElementById('latency-slider').value;
+    const resp = await fetch('/api/simulate/latency', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ hostname: selectedSimDevice, offset_ms: parseFloat(val) })
+    });
+    const data = await resp.json();
+    simLog(data.message, parseFloat(val) > 0 ? 'warning' : 'success');
+    loadSimDevices();
+}
+
+async function applyLoss() {
+    const val = document.getElementById('loss-slider').value;
+    const resp = await fetch('/api/simulate/packet_loss', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ hostname: selectedSimDevice, loss_pct: parseFloat(val) })
+    });
+    const data = await resp.json();
+    simLog(data.message, parseFloat(val) > 0 ? 'warning' : 'success');
+    loadSimDevices();
+}
+
+function setLatency(val) {
+    document.getElementById('latency-slider').value = val;
+    updateLatencyLabel(val);
+    applyLatency();
+}
+
+function setLoss(val) {
+    document.getElementById('loss-slider').value = val;
+    updateLossLabel(val);
+    applyLoss();
+}
+
+async function toggleInterface(name, down) {
+    interfaceStates[name] = down;
+    const resp = await fetch('/api/simulate/interface_down', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ hostname: selectedSimDevice, interface: name, down })
+    });
+    const data = await resp.json();
+    simLog(data.message, down ? 'warning' : 'success');
+}
+
+async function resetDevice() {
+    const resp = await fetch('/api/simulate/reset', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ hostname: selectedSimDevice })
+    });
+    const data = await resp.json();
+    simLog(data.message, 'success');
+    await syncFaultUI();
+    loadSimDevices();
+}
+
+async function resetAll() {
+    const resp = await fetch('/api/simulate/reset', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({})
+    });
+    const data = await resp.json();
+    simLog(data.message, 'success');
+    if (selectedSimDevice) await syncFaultUI();
+    loadSimDevices();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadSimDevices();
+    setInterval(loadSimDevices, 5000);
+});
+</script>
+{% endblock %}

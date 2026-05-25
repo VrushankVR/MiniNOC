@@ -1,0 +1,314 @@
+{% extends "base.html" %}
+{% block title %}Devices{% endblock %}
+{% block page_title %}Device Inventory{% endblock %}
+{% block page_subtitle %}Detailed telemetry for all monitored network devices{% endblock %}
+
+{% block content %}
+<div class="devices-layout">
+
+    <!-- Device List Sidebar -->
+    <div class="devices-sidebar">
+        <div class="search-box-wrapper">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input type="text" id="device-search" class="search-box" placeholder="Search devices...">
+        </div>
+        <div class="device-list" id="device-list">
+            <!-- populated by JS -->
+        </div>
+    </div>
+
+    <!-- Device Detail Panel -->
+    <div class="device-detail-panel" id="device-detail-panel">
+        <div class="device-detail-placeholder" id="device-placeholder">
+            <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+                <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/>
+            </svg>
+            <p>Select a device to view details</p>
+        </div>
+
+        <div id="device-detail-content" style="display:none">
+
+            <!-- Device Header -->
+            <div class="device-header-card">
+                <div class="device-header-left">
+                    <div class="device-type-icon" id="detail-type-icon"></div>
+                    <div>
+                        <h2 class="device-hostname" id="detail-hostname">—</h2>
+                        <p class="device-role" id="detail-role">—</p>
+                        <p class="device-ip" id="detail-ip">—</p>
+                    </div>
+                </div>
+                <div class="device-header-right">
+                    <div class="big-status-badge" id="detail-status-badge">—</div>
+                    <div class="detail-uptime" id="detail-uptime">—</div>
+                </div>
+            </div>
+
+            <!-- Telemetry Gauges -->
+            <div class="telemetry-gauges">
+                <div class="gauge-card">
+                    <div class="gauge-label">Latency</div>
+                    <div class="gauge-value" id="gauge-latency">—</div>
+                    <div class="gauge-unit">ms</div>
+                    <div class="gauge-bar-wrap">
+                        <div class="gauge-bar" id="gauge-latency-bar" style="width:0%;background:var(--green)"></div>
+                    </div>
+                </div>
+                <div class="gauge-card">
+                    <div class="gauge-label">Packet Loss</div>
+                    <div class="gauge-value" id="gauge-loss">—</div>
+                    <div class="gauge-unit">%</div>
+                    <div class="gauge-bar-wrap">
+                        <div class="gauge-bar" id="gauge-loss-bar" style="width:0%;background:var(--green)"></div>
+                    </div>
+                </div>
+                <div class="gauge-card">
+                    <div class="gauge-label">CPU</div>
+                    <div class="gauge-value" id="gauge-cpu">—</div>
+                    <div class="gauge-unit">%</div>
+                    <div class="gauge-bar-wrap">
+                        <div class="gauge-bar" id="gauge-cpu-bar" style="width:0%;background:var(--green)"></div>
+                    </div>
+                </div>
+                <div class="gauge-card">
+                    <div class="gauge-label">Memory</div>
+                    <div class="gauge-value" id="gauge-mem">—</div>
+                    <div class="gauge-unit">%</div>
+                    <div class="gauge-bar-wrap">
+                        <div class="gauge-bar" id="gauge-mem-bar" style="width:0%;background:var(--green)"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Charts Row -->
+            <div class="detail-charts-row">
+                <div class="panel">
+                    <div class="panel-header">
+                        <h3 class="panel-title">Latency (Last 30 polls)</h3>
+                    </div>
+                    <div class="chart-container chart-sm">
+                        <canvas id="detail-latency-chart"></canvas>
+                    </div>
+                </div>
+                <div class="panel">
+                    <div class="panel-header">
+                        <h3 class="panel-title">CPU & Memory</h3>
+                    </div>
+                    <div class="chart-container chart-sm">
+                        <canvas id="detail-cpu-chart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Interfaces Table -->
+            <div class="panel">
+                <div class="panel-header">
+                    <h3 class="panel-title">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M5 12h14m-7-7 7 7-7 7"/>
+                        </svg>
+                        Interfaces
+                    </h3>
+                </div>
+                <div class="history-table-wrapper">
+                    <table class="history-table">
+                        <thead>
+                            <tr>
+                                <th>Interface</th>
+                                <th>Status</th>
+                                <th>RX (Mbps)</th>
+                                <th>TX (Mbps)</th>
+                                <th>Speed</th>
+                                <th>Utilization</th>
+                            </tr>
+                        </thead>
+                        <tbody id="interfaces-table-body">
+                            <tr><td colspan="6" class="table-loading">Loading...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let selectedHostname = null;
+let detailLatencyChart = null;
+let detailCpuChart = null;
+let detailInterval = null;
+
+async function loadDeviceList() {
+    const resp = await fetch('/api/topology');
+    const devices = await resp.json();
+    const search = document.getElementById('device-search').value.toLowerCase();
+    const list = document.getElementById('device-list');
+    list.innerHTML = '';
+    devices
+        .filter(d => d.hostname.toLowerCase().includes(search) || d.ip.includes(search))
+        .forEach(dev => {
+            const item = document.createElement('div');
+            item.className = `device-list-item ${dev.hostname === selectedHostname ? 'selected' : ''}`;
+            item.dataset.hostname = dev.hostname;
+            const statusClass = dev.status === 'UP' ? 'green' : dev.status === 'DOWN' ? 'red' : 'yellow';
+            item.innerHTML = `
+                <div class="dli-indicator ${statusClass}"></div>
+                <div class="dli-info">
+                    <div class="dli-hostname">${dev.hostname}</div>
+                    <div class="dli-sub">${dev.ip} &bull; ${dev.device_type}</div>
+                </div>
+                <div class="dli-latency">${dev.latency_ms ? dev.latency_ms.toFixed(1)+'ms' : 'DOWN'}</div>
+            `;
+            item.addEventListener('click', () => selectDevice(dev.hostname));
+            list.appendChild(item);
+        });
+}
+
+async function selectDevice(hostname) {
+    selectedHostname = hostname;
+    document.getElementById('device-placeholder').style.display = 'none';
+    document.getElementById('device-detail-content').style.display = 'block';
+    document.querySelectorAll('.device-list-item').forEach(el => {
+        el.classList.toggle('selected', el.dataset.hostname === hostname);
+    });
+    await refreshDeviceDetail();
+    if (detailInterval) clearInterval(detailInterval);
+    detailInterval = setInterval(refreshDeviceDetail, 5000);
+}
+
+function formatUptime(seconds) {
+    if (!seconds) return '—';
+    const d = Math.floor(seconds / 86400);
+    const h = Math.floor((seconds % 86400) / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h ${m}m`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
+}
+
+function setGauge(valId, barId, value, maxVal, threshWarn, threshCrit, unit='') {
+    const pct = Math.min(100, (value / maxVal) * 100);
+    const el = document.getElementById(valId);
+    const bar = document.getElementById(barId);
+    if (el) el.textContent = value !== null && value !== undefined ? value.toFixed(1) : '—';
+    if (bar) {
+        bar.style.width = pct + '%';
+        if (value >= threshCrit) bar.style.background = 'var(--red)';
+        else if (value >= threshWarn) bar.style.background = 'var(--yellow)';
+        else bar.style.background = 'var(--green)';
+    }
+}
+
+function initDetailCharts() {
+    const lcCanvas = document.getElementById('detail-latency-chart');
+    const ccCanvas = document.getElementById('detail-cpu-chart');
+    const commonOpts = {
+        animation: { duration: 300 },
+        scales: {
+            x: { display: false },
+            y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#888', font: { size: 10 } } }
+        },
+        plugins: { legend: { display: true, labels: { color: '#aaa', font: { size: 11 } } } },
+        elements: { point: { radius: 0 } },
+        responsive: true, maintainAspectRatio: false,
+    };
+    if (detailLatencyChart) detailLatencyChart.destroy();
+    detailLatencyChart = new Chart(lcCanvas, {
+        type: 'line',
+        data: { labels: [], datasets: [{
+            label: 'Latency (ms)', data: [], borderColor: '#00F5A0',
+            backgroundColor: 'rgba(0,245,160,0.08)', fill: true, tension: 0.4
+        }]},
+        options: { ...commonOpts }
+    });
+    if (detailCpuChart) detailCpuChart.destroy();
+    detailCpuChart = new Chart(ccCanvas, {
+        type: 'line',
+        data: { labels: [], datasets: [
+            { label: 'CPU %', data: [], borderColor: '#7B61FF', backgroundColor: 'rgba(123,97,255,0.08)', fill: true, tension: 0.4 },
+            { label: 'Memory %', data: [], borderColor: '#00D9F5', backgroundColor: 'rgba(0,217,245,0.08)', fill: true, tension: 0.4 }
+        ]},
+        options: { ...commonOpts, scales: { ...commonOpts.scales, y: { ...commonOpts.scales.y, min: 0, max: 100 } } }
+    });
+}
+
+async function refreshDeviceDetail() {
+    if (!selectedHostname) return;
+    const resp = await fetch(`/api/device/${selectedHostname}`);
+    const data = await resp.json();
+    const dev = data.device;
+    const statusClass = dev.status === 'UP' ? 'green' : dev.status === 'DOWN' ? 'red' : 'yellow';
+
+    document.getElementById('detail-hostname').textContent = dev.hostname;
+    document.getElementById('detail-role').textContent = dev.role;
+    document.getElementById('detail-ip').textContent = dev.ip;
+    document.getElementById('detail-uptime').textContent = '⏱ Uptime: ' + formatUptime(dev.uptime_seconds);
+
+    const badge = document.getElementById('detail-status-badge');
+    badge.textContent = dev.status;
+    badge.className = `big-status-badge ${statusClass}`;
+
+    const iconEl = document.getElementById('detail-type-icon');
+    const icons = { router: '⬡', switch: '⬡', server: '▣' };
+    iconEl.textContent = icons[dev.device_type] || '●';
+    iconEl.className = `device-type-icon type-${dev.device_type}`;
+
+    setGauge('gauge-latency', 'gauge-latency-bar', dev.latency_ms || 0, 200, 80, 150);
+    setGauge('gauge-loss', 'gauge-loss-bar', dev.packet_loss_pct || 0, 100, 5, 25);
+    setGauge('gauge-cpu', 'gauge-cpu-bar', dev.cpu_pct || 0, 100, 70, 90);
+    setGauge('gauge-mem', 'gauge-mem-bar', dev.memory_pct || 0, 100, 75, 92);
+
+    // Update charts
+    if (!detailLatencyChart || !detailCpuChart) initDetailCharts();
+    const lhist = data.latency_history || [];
+    const thist = data.telemetry_history || [];
+    const labels = lhist.map(r => r.timestamp.slice(11, 19));
+    detailLatencyChart.data.labels = labels;
+    detailLatencyChart.data.datasets[0].data = lhist.map(r => r.latency_ms);
+    detailLatencyChart.update('none');
+
+    const tlabels = thist.map(r => r.timestamp.slice(11, 19));
+    detailCpuChart.data.labels = tlabels;
+    detailCpuChart.data.datasets[0].data = thist.map(r => r.cpu_pct);
+    detailCpuChart.data.datasets[1].data = thist.map(r => r.memory_pct);
+    detailCpuChart.update('none');
+
+    // Interfaces table
+    const tbody = document.getElementById('interfaces-table-body');
+    const ifaces = dev.interfaces || [];
+    if (ifaces.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="table-loading">No interfaces</td></tr>';
+    } else {
+        tbody.innerHTML = ifaces.map(iface => {
+            const util = iface.speed_mbps ? Math.min(100, ((iface.rx_mbps + iface.tx_mbps) / iface.speed_mbps) * 100).toFixed(1) : 0;
+            const statusCls = iface.oper_status === 'up' ? 'green' : 'red';
+            return `<tr>
+                <td><span class="mono">${iface.name}</span></td>
+                <td><span class="status-pill ${statusCls}">${iface.oper_status.toUpperCase()}</span></td>
+                <td>${iface.rx_mbps.toFixed(1)}</td>
+                <td>${iface.tx_mbps.toFixed(1)}</td>
+                <td>${iface.speed_mbps >= 1000 ? (iface.speed_mbps/1000).toFixed(0)+'G' : iface.speed_mbps+'M'}</td>
+                <td>
+                    <div class="util-bar-wrap">
+                        <div class="util-bar" style="width:${util}%;background:${parseFloat(util)>70?'var(--yellow)':'var(--green)'}"></div>
+                        <span>${util}%</span>
+                    </div>
+                </td>
+            </tr>`;
+        }).join('');
+    }
+}
+
+document.getElementById('device-search').addEventListener('input', loadDeviceList);
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadDeviceList();
+    setInterval(loadDeviceList, 5000);
+});
+</script>
+{% endblock %}

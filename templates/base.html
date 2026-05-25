@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}NOC System{% endblock %} | MiniNOC</title>
+    <meta name="description" content="Mini Network Operations Center — Real-time network monitoring, alerting, and visualization dashboard.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/style.css">
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    <!-- Matrix Digital Rain Background -->
+    <canvas id="matrix-rain"></canvas>
+    <!-- CRT Scanlines -->
+    <div class="bg-grid"></div>
+    <div class="bg-noise"></div>
+
+    <!-- Sidebar Navigation -->
+    <nav class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <div class="logo-mark">
+                <div class="logo-pulse"></div>
+                <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+                    <rect x="2" y="2" width="10" height="10" rx="2" fill="#00FF41" opacity="0.9"/>
+                    <rect x="16" y="2" width="10" height="10" rx="2" fill="#00FF41" opacity="0.5"/>
+                    <rect x="2" y="16" width="10" height="10" rx="2" fill="#00FF41" opacity="0.5"/>
+                    <rect x="16" y="16" width="10" height="10" rx="2" fill="#00FF41" opacity="0.3"/>
+                </svg>
+            </div>
+            <div class="logo-text">
+                <span class="logo-title">MiniNOC</span>
+                <span class="logo-sub">Network Ops</span>
+            </div>
+        </div>
+
+        <div class="nav-section-label">MONITORING</div>
+        <a href="/" class="nav-item {% if request.path == '/' %}active{% endif %}" id="nav-dashboard">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
+                <rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
+            </svg>
+            <span>Dashboard</span>
+        </a>
+        <a href="/devices" class="nav-item {% if request.path == '/devices' %}active{% endif %}" id="nav-devices">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/>
+            </svg>
+            <span>Devices</span>
+        </a>
+
+        <div class="nav-section-label">OPERATIONS</div>
+        <a href="/simulation" class="nav-item {% if request.path == '/simulation' %}active{% endif %}" id="nav-simulation">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
+            </svg>
+            <span>Simulation Lab</span>
+            <span class="nav-badge">LIVE</span>
+        </a>
+
+        <div class="sidebar-spacer"></div>
+
+        <!-- Live Status Footer -->
+        <div class="sidebar-footer">
+            <div class="monitor-status" id="monitor-status">
+                <div class="status-dot" id="monitor-dot"></div>
+                <span id="monitor-label">CONNECTING...</span>
+            </div>
+            <div class="sidebar-stats">
+                <div class="stat-mini" id="nav-up-count">
+                    <span class="stat-mini-val green">—</span>
+                    <span class="stat-mini-label">UP</span>
+                </div>
+                <div class="stat-mini" id="nav-down-count">
+                    <span class="stat-mini-val red">—</span>
+                    <span class="stat-mini-label">DOWN</span>
+                </div>
+                <div class="stat-mini" id="nav-alert-count">
+                    <span class="stat-mini-val yellow">—</span>
+                    <span class="stat-mini-label">ALERTS</span>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <!-- Top Bar -->
+        <header class="topbar">
+            <div class="topbar-left">
+                <h1 class="page-title">{% block page_title %}Dashboard{% endblock %}</h1>
+                <p class="page-subtitle">{% block page_subtitle %}Real-time network health overview{% endblock %}</p>
+            </div>
+            <div class="topbar-right">
+                <div class="clock" id="topbar-clock"></div>
+                <div class="topbar-alerts" id="topbar-alert-badge" style="display:none">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                    </svg>
+                    <span id="topbar-alert-count">0</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Page Content -->
+        <div class="page-content">
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+
+    <!-- Matrix Rain Script -->
+    <script>
+    (function() {
+        const canvas = document.getElementById('matrix-rain');
+        const ctx = canvas.getContext('2d');
+        let w, h, columns, drops;
+
+        const chars = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン0123456789ABCDEF:.{}|/<>()';
+        const charArr = chars.split('');
+
+        function resize() {
+            w = canvas.width = window.innerWidth;
+            h = canvas.height = window.innerHeight;
+            const fontSize = 14;
+            columns = Math.floor(w / fontSize);
+            drops = new Array(columns).fill(0).map(() => Math.random() * -100);
+        }
+
+        function draw() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.06)';
+            ctx.fillRect(0, 0, w, h);
+            ctx.fillStyle = '#00FF41';
+            ctx.font = '14px "Share Tech Mono", monospace';
+
+            for (let i = 0; i < columns; i++) {
+                const char = charArr[Math.floor(Math.random() * charArr.length)];
+                const x = i * 14;
+                const y = drops[i] * 14;
+
+                // Brighter head character
+                if (Math.random() > 0.97) {
+                    ctx.fillStyle = '#AAFFAA';
+                } else {
+                    ctx.fillStyle = '#00FF41';
+                }
+
+                ctx.fillText(char, x, y);
+
+                if (y > h && Math.random() > 0.985) {
+                    drops[i] = 0;
+                }
+                drops[i]++;
+            }
+            requestAnimationFrame(draw);
+        }
+
+        resize();
+        window.addEventListener('resize', resize);
+        draw();
+    })();
+    </script>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="/static/js/main.js"></script>
+    {% block extra_scripts %}{% endblock %}
+</body>
+</html>
